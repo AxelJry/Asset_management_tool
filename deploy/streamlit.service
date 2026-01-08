@@ -1,0 +1,13 @@
+[Unit]
+Description=Streamlit Asset Management Tool
+After=network.target
+
+[Service]
+User=YOUR_USER
+WorkingDirectory=/PATH/TO/REPO
+ExecStart=/usr/bin/python3 -m streamlit run app.py --server.port 8501 --server.address 0.0.0.0
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

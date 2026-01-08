@@ -10,7 +10,7 @@ def annualized_vol(returns: pd.Series, periods_per_year: int = 252) -> float:
     return float(returns.std() * np.sqrt(periods_per_year))
 
 def sharpe_ratio(returns: pd.Series, rf: float = 0.0, periods_per_year: int = 252) -> float:
-    # rf : taux sans risque annualisé (ex: 0.02 = 2%)
+    # rf: taux sans risque annualisé (ex: 0.02 = 2%)
     excess = returns - rf / periods_per_year
     vol = returns.std()
     if vol == 0 or np.isnan(vol):
@@ -25,5 +25,3 @@ def cagr(equity: pd.Series, periods_per_year: int = 252) -> float:
     if years <= 0:
         return np.nan
     return float(total_return ** (1 / years) - 1)
-
-

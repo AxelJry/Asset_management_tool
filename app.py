@@ -1,13 +1,14 @@
 ﻿import numpy as np
 import pandas as pd
 import plotly.express as px
-import streamlit as st
-from data_loader import get_single_asset_prices
-from metrics import max_drawdown, sharpe_ratio, annualized_vol, cagr
 
+import streamlit as st
+from streamlit_autorefresh import st_autorefresh
 
 from assets import ASSET_TICKERS
+from data_loader import get_single_asset_prices
 from data_loader import get_multi_asset_prices
+from metrics import max_drawdown, sharpe_ratio, annualized_vol, cagr
 
 
 # =========================================================
@@ -179,8 +180,7 @@ st.markdown(
 )
 
 st.title("📈 Multi-Asset Dashboard")
-
-
+st_autorefresh(interval=5 * 60 * 1000, key="refresh_5min")
 
 
 tabs = st.tabs(["🎯 Single Asset", "🌍 Marché", "📊 Stratégies", "🧺 Portefeuille"])

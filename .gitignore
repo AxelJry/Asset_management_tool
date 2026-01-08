@@ -1,2 +1,20 @@
+# Python
+__pycache__/
+*.pyc
+
+# Virtual env
+env/
+.venv/
+venv/
+
+# Reports generated
+reports/*.csv
+reports/*.log
+
+# OS / Editor
+.DS_Store
+.vscode/
+
+# Cle
 .vs/
 cleprojet.pem

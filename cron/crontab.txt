@@ -1,0 +1,2 @@
+# Daily report at 20:00 (server time)
+0 20 * * * /usr/bin/python3 /PATH/TO/REPO/scripts/daily_report.py >> /PATH/TO/REPO/reports/cron.log 2>&1
