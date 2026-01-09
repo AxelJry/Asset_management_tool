@@ -1,61 +1,54 @@
+# =========================================================
 # assets.py
+# Asset universe & categories
+# =========================================================
 
 ASSET_TICKERS = {
-    # === Global indices / equity ETFs ===
-    "MSCI World": "URTH",
-    "MSCI EM": "EEM",
-    "S&P 500": "^GSPC",
-    "Nasdaq 100": "^NDX",
-    "Dow Jones": "^DJI",
-    "EuroStoxx 50": "^STOXX50E",
-    "CAC 40": "^FCHI",
-    "DAX": "^GDAXI",
-    "FTSE 100 Index": "^FTSE",
-
-    # Country index ETFs
-    "Japan Index ETF": "EWJ",   # iShares MSCI Japan
-    "UK Index ETF": "EWU",      # iShares MSCI United Kingdom
-    "Korea Index ETF": "EWY",   # iShares MSCI Korea
-
-    # === Commodities ===
-    "Gold": "GC=F",
-    "Silver": "SI=F",
-    "Oil WTI": "CL=F",
-
-    # === Government bonds (US) ===
-    "US 20Y Treasury": "TLT",
-    "US 10Y Treasury": "IEF",
-    "US 1-3Y Treasury": "SHY",
-
-    # === Euro gov bonds (proxy for French curve) ===
-    # Short, medium, long euro gov bond ETFs (EUR) - used as proxy for FR curve
-    "FR Gov Short": "IEGE.AS",  # iShares € Govt Bond 0-1yr
-    "FR Gov Mid":   "IBGX.AS",  # iShares € Govt Bond 3-5yr
-    "FR Gov Long":  "IBGM.AS",  # iShares € Govt Bond 7-10yr
-
-
-    # === FX pairs (vs USD) ===
-    "EURUSD": "EURUSD=X",
-    "GBPUSD": "GBPUSD=X",
-    "USDJPY": "USDJPY=X",
-    "USDCNY": "USDCNY=X",
-    "USDKRW": "USDKRW=X",
-    "USDBRL": "USDBRL=X",
-
-    # === Crypto ===
-    "Bitcoin": "BTC-USD",
-    "Ethereum": "ETH-USD",
-    "Solana": "SOL-USD",
-    "BNB": "BNB-USD",
-
-    # === Single stocks ===
-    # US tech
-    "NVIDIA": "NVDA",
+    # Equities
     "Apple": "AAPL",
     "Microsoft": "MSFT",
+    "Nvidia": "NVDA",
+    "Tesla": "TSLA",
+    "SP500": "^GSPC",
+    "NASDAQ": "^NDX",
+    "CAC 40": "^FCHI",
+    "EURO STOXX 50": "^STOXX50E",
 
-    # French large caps
-    "LVMH": "MC.PA",
-    "BNP Paribas": "BNP.PA",
-    "Societe Generale": "GLE.PA",
+    # ETFs
+    "World ETF": "URTH",
+    "Emerging Markets ETF": "EEM",
+    "SPY": "SPY",
+
+    # Commodities
+    "Gold": "GC=F",
+    "Oil WTI": "CL=F",
+
+    # Crypto
+    "Bitcoin": "BTC-USD",
+    "Ethereum": "ETH-USD",
 }
+
+
+def assets_by_category():
+    return {
+        "Equities": [
+            "Apple", "Microsoft", "Nvidia", "Tesla",
+            "SP500", "NASDAQ", "CAC 40", "EURO STOXX 50"
+        ],
+        "ETFs": [
+            "World ETF", "Emerging Markets ETF", "SPY"
+        ],
+        "Commodities": [
+            "Gold", "Oil WTI"
+        ],
+        "Crypto": [
+            "Bitcoin", "Ethereum","Solana", "BNB"
+        ],
+    }
+
+
+def get_asset_category(asset_name: str) -> str:
+    for cat, assets in assets_by_category().items():
+        if asset_name in assets:
+            return cat
+    return "Other"

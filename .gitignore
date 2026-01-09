@@ -1,12 +1,14 @@
 # Python
 __pycache__/
 *.pyc
-.venv/
+*.pyo
+*.pyd
+
+# Environments
+.env
+.env/
 venv/
 env/
-
-# Streamlit
-.streamlit/
 
 # IDE
 .vscode/
@@ -15,12 +17,3 @@ env/
 
 # OS
 .DS_Store
-Thumbs.db
-
-# Data / secrets
-*.csv
-*.parquet
-*.pkl
-*.db
-*.log
-*.env
