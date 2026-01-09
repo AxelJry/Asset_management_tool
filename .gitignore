@@ -1,20 +1,25 @@
 # Python
 __pycache__/
 *.pyc
-
-# Virtual env
-env/
 .venv/
 venv/
+env/
 
-# Reports generated
-reports/*.csv
-reports/*.log
+# Streamlit
+.streamlit/
 
-# OS / Editor
+# OS
 .DS_Store
-.vscode/
+Thumbs.db
 
-# Cle
-.vs/
-cleprojet.pem
+# IDE
+.vscode/
+.idea/
+
+# Data / secrets
+*.csv
+*.parquet
+*.pkl
+*.db
+*.log
+*.env
