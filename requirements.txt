@@ -1,7 +1,6 @@
 streamlit
 pandas
 numpy
-yfinance
-matplotlib
 plotly
+yfinance
 requests
