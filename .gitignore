@@ -8,13 +8,14 @@ env/
 # Streamlit
 .streamlit/
 
-# OS
-.DS_Store
-Thumbs.db
-
 # IDE
 .vscode/
 .idea/
+.vs/
+
+# OS
+.DS_Store
+Thumbs.db
 
 # Data / secrets
 *.csv
