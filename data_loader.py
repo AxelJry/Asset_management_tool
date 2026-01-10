@@ -1,69 +1,70 @@
+# =========================================================
+# data_loader.py
+# Data fetching & preprocessing
+# =========================================================
+
 import pandas as pd
 import yfinance as yf
-
 from assets import ASSET_TICKERS
 
 
-def _get_yahoo_series(asset_name, start="2010-01-01", end=None) -> pd.Series:
-    """Load price series for a single asset from Yahoo Finance."""
-    if asset_name not in ASSET_TICKERS:
-        raise ValueError(f"Unknown asset: {asset_name}")
-
-    ticker = ASSET_TICKERS[asset_name]
-    data = yf.download(ticker, start=start, end=end, progress=False)
-
-    if data.empty:
-        raise ValueError(f"No data returned for ticker {ticker}")
-
-    if "Adj Close" in data.columns:
-        s = data["Adj Close"]
-    else:
-        s = data["Close"]
-
-    s = s.dropna()
-    s.name = asset_name
-    return s
+def _safe_download(ticker, **kwargs):
+    try:
+        df = yf.download(ticker, progress=False, auto_adjust=True, **kwargs)
+        if df is None or df.empty:
+            return None
+        return df
+    except Exception:
+        return None
 
 
 def get_single_asset_prices(
-    asset_name,
-    start="2010-01-01",
-    end=None,
-    source="yahoo",
-):
+    asset_name: str,
+    start: str | None = "2015-01-01",
+    end: str | None = None,
+    period: str | None = None,
+    source: str = "yahoo",
+) -> pd.DataFrame:
     """
-    Public function used everywhere in the project.
-    For now only source='yahoo' is implemented.
-    Later you can add source='bloomberg' here.
+    Returns a DataFrame with a single column (price)
     """
-    if source == "yahoo":
-        return _get_yahoo_series(asset_name, start=start, end=end)
+    if asset_name not in ASSET_TICKERS:
+        raise ValueError("Unknown asset")
+
+    ticker = ASSET_TICKERS[asset_name]
+
+    if period:
+        df = _safe_download(ticker, period=period)
     else:
-        raise NotImplementedError(f"Source '{source}' not implemented yet.")
+        df = _safe_download(ticker, start=start, end=end)
+
+    if df is None or df.empty:
+        raise RuntimeError("Failed to load data")
+
+    price = df["Close"] if "Close" in df else df.iloc[:, 0]
+    return pd.DataFrame({"Price": price}).dropna()
 
 
 def get_multi_asset_prices(
-    asset_names,
-    start="2010-01-01",
-    end=None,
-    source="yahoo",
-):
+    assets: list[str],
+    start: str = "2015-01-01",
+    end: str | None = None,
+    source: str = "yahoo",
+) -> pd.DataFrame:
     """
-    Return a DataFrame with prices for several assets.
-    Columns = logical asset names.
+    Returns a DataFrame of aligned prices for multiple assets
     """
-    series_list = []
+    frames = []
 
-    for name in asset_names:
-        s = get_single_asset_prices(
-            name,
-            start=start,
-            end=end,
-            source=source,
-        )
-        s.name = name
-        series_list.append(s)
+    for asset in assets:
+        try:
+            df = get_single_asset_prices(asset, start=start, end=end)
+            frames.append(df.rename(columns={"Price": asset}))
+        except Exception:
+            continue
 
-    prices = pd.concat(series_list, axis=1)
-    prices = prices.dropna(how="all")
-    return prices
+    if not frames:
+        raise RuntimeError("No asset data available")
+
+    prices = pd.concat(frames, axis=1)
+    return prices.dropna(how="all")
