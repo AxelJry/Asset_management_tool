@@ -9,6 +9,8 @@ from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
+from pathlib import Path
+
 import streamlit as st
 import plotly.express as px
 import plotly.graph_objects as go
@@ -59,6 +61,49 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="collapsed",
 )
+
+# =========================================================
+# Disk cache (AWS-friendly fallback when Yahoo throttles)
+# =========================================================
+CACHE_DIR = Path("data_cache")
+CACHE_DIR.mkdir(exist_ok=True)
+
+WATCHLIST_CACHE = CACHE_DIR / "watchlist_snapshot.csv"
+
+def _save_df_csv(df: pd.DataFrame, path: Path) -> None:
+    try:
+        df.to_csv(path, index=False)
+    except Exception:
+        pass
+
+def _load_df_csv(path: Path) -> pd.DataFrame:
+    try:
+        if path.exists():
+            return pd.read_csv(path)
+    except Exception:
+        pass
+    return pd.DataFrame()
+
+def _save_prices_csv(df: pd.DataFrame, path: Path) -> None:
+    try:
+        # Keep index in a column for reload
+        tmp = df.copy()
+        tmp.insert(0, "Date", tmp.index.astype(str))
+        tmp.to_csv(path, index=False)
+    except Exception:
+        pass
+
+def _load_prices_csv(path: Path) -> pd.DataFrame:
+    try:
+        if path.exists():
+            df = pd.read_csv(path)
+            if "Date" in df.columns:
+                df["Date"] = pd.to_datetime(df["Date"], errors="coerce")
+                df = df.set_index("Date")
+            return df
+    except Exception:
+        pass
+    return pd.DataFrame()
 
 # =========================================================
 # STYLE (dark, clean, readable)
@@ -354,13 +399,17 @@ if st.session_state["page"] == "Home":
     snaps = get_watchlist_snapshots(watchlist, period=period)
 
     if snaps.empty:
-        st.warning("Live data unavailable (Yahoo throttling). Showing last cached snapshot.")
-        try:
-            snaps = st.session_state["last_snaps"]
-        except:
+        st.warning("Live data unavailable (Yahoo throttling). Loading cached snapshot...")
+        snaps = _load_df_csv(WATCHLIST_CACHE)
+
+        if snaps.empty:
+            st.error("No cached snapshot available yet. Please try again later.")
             st.stop()
     else:
-        st.session_state["last_snaps"] = snaps
+        _save_df_csv(snaps, WATCHLIST_CACHE)
+
+    st.caption("Mode: Live" if snaps is not None and not snaps.empty else "Mode: Cached")
+
 
 
 
@@ -467,8 +516,19 @@ elif st.session_state["page"] == "Single Asset":
         # ✅ convertit le nom d'asset ("Apple") en ticker Yahoo ("AAPL")
         ticker = ASSET_TICKERS[asset]
 
-        # ✅ interval safe par défaut
+        asset_cache = CACHE_DIR / f"single_{ticker}_{period}_1d.csv"
+
         prices = get_single_asset_prices(ticker, period=period, interval="1d")
+
+        # Fallback if Yahoo fails on AWS
+        if prices is None or prices.empty:
+            prices = _load_prices_csv(asset_cache)
+
+            if prices.empty:
+                raise RuntimeError("No live data and no cached data for this asset.")
+        else:
+            _save_prices_csv(prices, asset_cache)
+
 
         # ✅ le loader renvoie Close (pas "Price")
         price = prices["Close"].dropna()
@@ -652,9 +712,18 @@ elif st.session_state["page"] == "Portfolio Strategy":
     st.caption(f"Tickers requested: {tickers}")
     st.caption(f"Prices shape: {None if prices is None else prices.shape}")
 
+    portfolio_cache = CACHE_DIR / f"portfolio_{period}.csv"
+
     if prices is None or prices.empty:
-        st.warning("No data returned for the selected assets. Try other assets or change the period.")
-        st.stop()
+        st.warning("Live portfolio data unavailable (Yahoo throttling). Loading cached portfolio prices...")
+        prices = _load_prices_csv(portfolio_cache)
+
+        if prices.empty:
+            st.error("No cached portfolio data available yet. Reduce assets / try later.")
+            st.stop()
+    else:
+        _save_prices_csv(prices, portfolio_cache)
+
     
     # 🔁 map ticker -> asset name for display
     ticker_to_name = {ASSET_TICKERS[name]: name for name in ASSET_TICKERS}

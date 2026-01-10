@@ -1,0 +1,11 @@
+Asset,Ticker,Last,Change_%,Category
+SP500,^GSPC,6966.28,1.16,Equities
+NASDAQ,^NDX,25766.26,-0.04,Equities
+Apple,AAPL,259.37,-6.96,Equities
+Microsoft,MSFT,479.28,0.15,Equities
+Nvidia,NVDA,184.86,0.59,Equities
+Tesla,TSLA,445.01,-1.43,Equities
+Gold,GC=F,4490.3,7.0,Commodities
+Oil WTI,CL=F,59.12,1.13,Commodities
+Bitcoin,BTC-USD,90517.62,-1.63,Crypto
+Ethereum,ETH-USD,3090.66,-7.06,Crypto
