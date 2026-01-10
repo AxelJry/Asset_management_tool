@@ -649,6 +649,9 @@ elif st.session_state["page"] == "Portfolio Strategy":
     tickers = [ASSET_TICKERS[a] for a in assets if a in ASSET_TICKERS]
     prices = get_multi_asset_prices(tickers, period=period)
 
+    st.caption(f"Tickers requested: {tickers}")
+    st.caption(f"Prices shape: {None if prices is None else prices.shape}")
+
     if prices is None or prices.empty:
         st.warning("No data returned for the selected assets. Try other assets or change the period.")
         st.stop()
