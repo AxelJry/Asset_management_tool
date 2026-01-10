@@ -1,8 +1,8 @@
+from __future__ import annotations
+
 # =========================================================
 # DeVinci Fund Management — Quant Dashboard
 # =========================================================
-
-from __future__ import annotations
 
 import math
 from dataclasses import dataclass
@@ -15,8 +15,18 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
 from assets import ASSET_TICKERS, assets_by_category, get_asset_category
+from data_loader import get_watchlist_snapshots
 from data_loader import get_single_asset_prices, get_multi_asset_prices
-from metrics import sharpe_ratio, max_drawdown, annualized_vol
+
+from metrics import (
+    sharpe_ratio,
+    max_drawdown,
+    annualized_vol,
+    historical_var_cvar,
+    parametric_var_cvar,
+    gbm_forecast,
+    stress_test_portfolio_simple,
+)
 
 # Optional: autorefresh every 5 minutes (safe fallback if not installed)
 try:
@@ -32,7 +42,7 @@ except Exception:
 PERIODS_MAP: dict[str, str] = {
     "1d": "1d",
     "3d": "3d",
-    "1w": "5d",         # trading week
+    "1w": "5d",  # trading week
     "1month": "1mo",
     "3 months": "3mo",
     "6 months": "6mo",
@@ -206,7 +216,6 @@ def _fmt_price(x: float) -> str:
 
 
 def _epure_line(fig: go.Figure) -> go.Figure:
-    """Make Plotly chart more 'terminal-like' and minimal."""
     fig.update_layout(
         template="plotly_dark",
         paper_bgcolor="rgba(0,0,0,0)",
@@ -219,12 +228,9 @@ def _epure_line(fig: go.Figure) -> go.Figure:
     return fig
 
 
-# ---- Normal inverse CDF approximation (no scipy)
 def _norm_ppf(p: float) -> float:
-    """Approx inverse CDF for standard normal (Acklam)."""
     if p <= 0.0 or p >= 1.0:
         raise ValueError("p must be in (0,1)")
-    # Coeffs
     a = [-3.969683028665376e+01, 2.209460984245205e+02, -2.759285104469687e+02,
          1.383577518672690e+02, -3.066479806614716e+01, 2.506628277459239e+00]
     b = [-5.447609879822406e+01, 1.615858368580409e+02, -1.556989798598866e+02,
@@ -293,7 +299,7 @@ def _forecast_price(price: pd.Series, model: str, horizon: int, conf: float) -> 
     elif model == "Linear Trend":
         x = idx.to_numpy()
         y = price.to_numpy()
-        b1, b0 = np.polyfit(x, y, 1)  # y ~= b1*x + b0
+        b1, b0 = np.polyfit(x, y, 1)
         fitted_vals = b1 * x + b0
         fitted = pd.Series(fitted_vals, index=price.index, name="Trend")
         fc_values = b1 * future_idx.to_numpy() + b0
@@ -302,13 +308,11 @@ def _forecast_price(price: pd.Series, model: str, horizon: int, conf: float) -> 
     else:
         raise ValueError("Unknown model")
 
-    # Confidence band (simple): sigma from residuals, scale ~ sqrt(h)
     sigma = float(resid.std(ddof=1)) if len(resid) > 5 else float(price.pct_change().dropna().std() * price.iloc[-1])
     z = _norm_ppf(0.5 + conf / 2.0)
     h = np.arange(1, horizon + 1, dtype=float)
     band = z * sigma * np.sqrt(h)
 
-    # Future dates as business days
     last_dt = price.index[-1]
     try:
         future_dates = pd.bdate_range(last_dt + pd.Timedelta(days=1), periods=horizon)
@@ -318,7 +322,6 @@ def _forecast_price(price: pd.Series, model: str, horizon: int, conf: float) -> 
     fc = pd.Series(fc_values, index=future_dates, name="Forecast")
     lower = pd.Series(fc_values - band, index=future_dates, name="Lower")
     upper = pd.Series(fc_values + band, index=future_dates, name="Upper")
-
     fitted = fitted.reindex(price.index)
 
     return ForecastResult(fitted=fitted, forecast=fc, lower=lower, upper=upper)
@@ -332,7 +335,7 @@ if st.session_state["page"] == "Home":
 
     left, right = st.columns([1.2, 1])
     with left:
-        period_label = st.selectbox("Period", list(PERIODS_MAP.keys()), index=3)  # 1month
+        period_label = st.selectbox("Period", list(PERIODS_MAP.keys()), index=3)
         period = PERIODS_MAP[period_label]
     with right:
         st.caption("Data source: Yahoo Finance (may fail sometimes)")
@@ -348,46 +351,31 @@ if st.session_state["page"] == "Home":
         st.write("ASSET_TICKERS keys sample:", list(ASSET_TICKERS.keys())[:20])
         st.stop()
 
-    @st.cache_data(ttl=300, show_spinner=False)
-    def _snapshots(period_: str) -> pd.DataFrame:
-        rows = []
-        for asset_name in watchlist:
-            try:
-                df = get_single_asset_prices(asset_name, period=period_)
-                s = df["Price"].dropna()
-                if len(s) < 2:
-                    continue
-                last = float(s.iloc[-1])
-                first = float(s.iloc[0])
-                ret = (last / first - 1.0) * 100.0
-                rows.append(
-                    {
-                        "Asset": asset_name,
-                        "Ticker": ASSET_TICKERS[asset_name],
-                        "Last": last,
-                        "Change_%": ret,
-                        "Category": get_asset_category(asset_name),
-                    }
-                )
-            except Exception as e:
-                rows.append({"Asset": asset_name, "Ticker": ASSET_TICKERS.get(asset_name, "?"), "Last": np.nan, "Change_%": np.nan, "Category": "ERROR", "Error": str(e)})
-                continue
+    snaps = get_watchlist_snapshots(watchlist, period=period)
 
-        return pd.DataFrame(rows)
+    if snaps.empty:
+        st.warning("Live data unavailable (Yahoo throttling). Showing last cached snapshot.")
+        try:
+            snaps = st.session_state["last_snaps"]
+        except:
+            st.stop()
+    else:
+        st.session_state["last_snaps"] = snaps
 
-    snaps = _snapshots(period)
-    if "Error" in snaps.columns:
-        st.warning("Some assets failed to load. Showing errors below.")
-        st.dataframe(snaps[snaps["Category"] == "ERROR"][["Asset", "Ticker", "Error"]], use_container_width=True)
 
 
     st.markdown("### Main Watchlist")
     if snaps.empty:
-        st.warning("No market data available right now (Yahoo Finance may be throttling). Try again later.")
+        st.warning("No market data available right now. Try again later.")
+        st.stop()
+
+    snaps_ok = snaps.dropna(subset=["Last", "Change_%"]).copy()
+    if snaps_ok.empty:
+        st.warning("No valid market data available right now. Try again later.")
         st.stop()
 
     cols = st.columns(5)
-    for i, row in snaps.reset_index(drop=True).iterrows():
+    for i, row in snaps_ok.reset_index(drop=True).iterrows():
         c = cols[i % 5]
         change = float(row["Change_%"])
         cls = "pos" if change >= 0 else "neg"
@@ -408,7 +396,7 @@ if st.session_state["page"] == "Home":
     st.markdown("")
     st.markdown("### Top Movers")
 
-    movers = snaps.sort_values("Change_%", ascending=False).reset_index(drop=True)
+    movers = snaps_ok.sort_values("Change_%", ascending=False).reset_index(drop=True)
     winners = movers.head(5)
     losers = movers.tail(5).sort_values("Change_%")
 
@@ -450,6 +438,7 @@ if st.session_state["page"] == "Home":
                 unsafe_allow_html=True,
             )
 
+
 # =========================================================
 # SINGLE ASSET
 # =========================================================
@@ -470,23 +459,29 @@ elif st.session_state["page"] == "Single Asset":
         asset = st.selectbox("Asset", asset_list, index=0)
         st.session_state["selected_asset"] = asset
 
-        period_label = st.selectbox("Period", list(PERIODS_MAP.keys()), index=5)  # 6 months
+        period_label = st.selectbox("Period", list(PERIODS_MAP.keys()), index=5)
         period = PERIODS_MAP[period_label]
         st.markdown("</div>", unsafe_allow_html=True)
 
-    # Load data once
     try:
-        prices = get_single_asset_prices(asset, period=period)
-        price = prices["Price"].dropna()
+        # ✅ convertit le nom d'asset ("Apple") en ticker Yahoo ("AAPL")
+        ticker = ASSET_TICKERS[asset]
+
+        # ✅ interval safe par défaut
+        prices = get_single_asset_prices(ticker, period=period, interval="1d")
+
+        # ✅ le loader renvoie Close (pas "Price")
+        price = prices["Close"].dropna()
         returns = price.pct_change().dropna()
         equity = (1 + returns).cumprod()
-    except Exception:
-        st.error("Unable to load asset data.")
+
+    except Exception as e:
+        st.error(f"Unable to load asset data: {e}")
         st.stop()
+
 
     tabs = st.tabs(["Indicators", "Predictions", "Metrics", "Data"])
 
-    # ---- Indicators
     with tabs[0]:
         short_w = st.slider("Short MA (days)", 5, 60, 20, 1)
         long_w = st.slider("Long MA (days)", 20, 250, 80, 5)
@@ -501,46 +496,75 @@ elif st.session_state["page"] == "Single Asset":
         fig.update_layout(height=520)
         st.plotly_chart(_epure_line(fig), use_container_width=True)
 
-    # ---- Predictions (Forecasts)
     with tabs[1]:
         st.markdown("### Price Prediction")
 
-        cA, cB, cC = st.columns([1.3, 1.7, 1.7])
-        with cA:
-            model = st.selectbox("Model", ["Moving Average", "Exponential Smoothing", "Linear Trend"], index=0)
-        with cB:
-            horizon = st.slider("Forecast periods", 5, 60, 20, 1)
-        with cC:
-            conf = st.slider("Confidence level", 0.80, 0.99, 0.95, 0.01)
+        mode = st.radio("Mode", ["Simple models", "GBM forecast (fan chart)"], horizontal=True)
 
-        run = st.button("Run Prediction", use_container_width=False)
+        if mode == "Simple models":
+            cA, cB, cC = st.columns([1.3, 1.7, 1.7])
+            with cA:
+                model = st.selectbox("Model", ["Moving Average", "Exponential Smoothing", "Linear Trend"], index=0)
+            with cB:
+                horizon = st.slider("Forecast periods", 5, 60, 20, 1)
+            with cC:
+                conf = st.slider("Confidence level", 0.80, 0.99, 0.95, 0.01)
 
-        if run:
-            try:
-                res = _forecast_price(price, model=model, horizon=int(horizon), conf=float(conf))
+            run = st.button("Run Prediction", use_container_width=False)
 
-                fig = go.Figure()
-                fig.add_trace(go.Scatter(x=price.index, y=price, name="Price"))
-                fig.add_trace(go.Scatter(x=res.fitted.index, y=res.fitted, name="Model", opacity=0.7))
-                fig.add_trace(go.Scatter(x=res.forecast.index, y=res.forecast, name="Forecast"))
-                fig.add_trace(
-                    go.Scatter(
-                        x=list(res.lower.index) + list(res.upper.index[::-1]),
-                        y=list(res.lower.values) + list(res.upper.values[::-1]),
-                        fill="toself",
-                        name=f"{int(conf*100)}% CI",
-                        line=dict(width=0),
-                        opacity=0.25,
-                        showlegend=True,
+            if run:
+                try:
+                    res = _forecast_price(price, model=model, horizon=int(horizon), conf=float(conf))
+
+                    fig = go.Figure()
+                    fig.add_trace(go.Scatter(x=price.index, y=price, name="Price"))
+                    fig.add_trace(go.Scatter(x=res.fitted.index, y=res.fitted, name="Model", opacity=0.7))
+                    fig.add_trace(go.Scatter(x=res.forecast.index, y=res.forecast, name="Forecast"))
+                    fig.add_trace(
+                        go.Scatter(
+                            x=list(res.lower.index) + list(res.upper.index[::-1]),
+                            y=list(res.lower.values) + list(res.upper.values[::-1]),
+                            fill="toself",
+                            name=f"{int(conf*100)}% CI",
+                            line=dict(width=0),
+                            opacity=0.25,
+                            showlegend=True,
+                        )
                     )
-                )
-                fig.update_layout(height=560)
-                st.plotly_chart(_epure_line(fig), use_container_width=True)
+                    fig.update_layout(height=560)
+                    st.plotly_chart(_epure_line(fig), use_container_width=True)
 
-            except Exception as e:
-                st.error(f"Forecast failed: {e}")
+                except Exception as e:
+                    st.error(f"Forecast failed: {e}")
 
-    # ---- Metrics
+        else:
+            fc1, fc2, fc3 = st.columns([1.2, 1.2, 1.6])
+            with fc1:
+                horizon_days = st.selectbox("Horizon (days)", [30, 60, 120], index=1)
+            with fc2:
+                n_sims = st.selectbox("Simulations", [200, 300, 500, 1000], index=1)
+            with fc3:
+                st.caption("GBM forecast based on daily log-returns.")
+
+            run2 = st.button("Run GBM Forecast", use_container_width=False)
+            if run2:
+                try:
+                    fc = gbm_forecast(price, horizon_days=int(horizon_days), n_sims=int(n_sims), conf_levels=(0.10, 0.90))
+                    future_index = pd.date_range(start=price.index[-1], periods=int(horizon_days) + 1, freq="D")
+                    fan = pd.DataFrame(
+                        {"Low(10%)": fc["low"], "Median": fc["median"], "High(90%)": fc["high"]},
+                        index=future_index,
+                    )
+
+                    fig_fc = go.Figure()
+                    fig_fc.add_trace(go.Scatter(x=fan.index, y=fan["High(90%)"], line=dict(width=0), name="90%"))
+                    fig_fc.add_trace(go.Scatter(x=fan.index, y=fan["Low(10%)"], line=dict(width=0), fill="tonexty", name="10%"))
+                    fig_fc.add_trace(go.Scatter(x=fan.index, y=fan["Median"], name="Median"))
+                    fig_fc.update_layout(height=520, title="Forecast Fan Chart (10%–90%)")
+                    st.plotly_chart(_epure_line(fig_fc), use_container_width=True)
+                except Exception as e:
+                    st.error(f"GBM Forecast failed: {e}")
+
     with tabs[2]:
         mdd = max_drawdown(equity)
         vol = annualized_vol(returns)
@@ -559,6 +583,17 @@ elif st.session_state["page"] == "Single Asset":
             unsafe_allow_html=True,
         )
 
+        st.markdown("### Risk (VaR / CVaR)")
+        v1, v2 = st.columns(2)
+        h_var, h_cvar = historical_var_cvar(returns, level=0.95)
+        p_var, p_cvar = parametric_var_cvar(returns, level=0.95)
+        with v1:
+            st.metric("Hist VaR 95% (daily)", f"{h_var*100:.2f}%")
+            st.metric("Hist CVaR 95% (daily)", f"{h_cvar*100:.2f}%")
+        with v2:
+            st.metric("Param VaR 95% (daily)", f"{p_var*100:.2f}%")
+            st.metric("Param CVaR 95% (daily)", f"{p_cvar*100:.2f}%")
+
         eq_base = equity * 100.0
         dd = (eq_base / eq_base.cummax() - 1.0) * 100.0
 
@@ -571,17 +606,16 @@ elif st.session_state["page"] == "Single Asset":
         fig.update_yaxes(title_text="DD %", row=2, col=1)
         st.plotly_chart(_epure_line(fig), use_container_width=True)
 
-    # ---- Data
     with tabs[3]:
         st.dataframe(prices.tail(300), use_container_width=True)
 
+
 # =========================================================
-# PORTFOLIO STRATEGY (ex Multi-Asset)
+# PORTFOLIO STRATEGY
 # =========================================================
 elif st.session_state["page"] == "Portfolio Strategy":
     st.markdown("## Portfolio Strategy")
 
-    # --- Controls row
     col1, col2, col3 = st.columns([2.2, 1.4, 1.4])
     with col1:
         assets = st.multiselect(
@@ -594,10 +628,9 @@ elif st.session_state["page"] == "Portfolio Strategy":
     with col3:
         rebalance = st.selectbox("Rebalancing", ["None", "Weekly", "Monthly"], index=1)
 
-    # --- Settings row (Period + Initial Capital)
     s1, s2 = st.columns([1, 1])
     with s1:
-        period_label = st.selectbox("Period", list(PERIODS_MAP.keys()), index=7)  # 1year
+        period_label = st.selectbox("Period", list(PERIODS_MAP.keys()), index=6)
         period = PERIODS_MAP[period_label]
     with s2:
         initial_capital = st.number_input(
@@ -612,19 +645,23 @@ elif st.session_state["page"] == "Portfolio Strategy":
         st.info("Select at least two assets.")
         st.stop()
 
-    # --- Load prices
-    prices = get_multi_asset_prices(assets, period=period)
+    # ✅ Convert assets (names) -> tickers (Yahoo)
+    tickers = [ASSET_TICKERS[a] for a in assets if a in ASSET_TICKERS]
+    prices = get_multi_asset_prices(tickers, period=period)
+
     if prices is None or prices.empty:
         st.warning("No data returned for the selected assets. Try other assets or change the period.")
         st.stop()
+    
+    # 🔁 map ticker -> asset name for display
+    ticker_to_name = {ASSET_TICKERS[name]: name for name in ASSET_TICKERS}
+    prices_named = prices.rename(columns=ticker_to_name)
 
-    # Keep only assets that returned data
     assets_ok = list(prices.columns)
     if len(assets_ok) < 2:
         st.warning("Not enough assets returned valid data.")
         st.stop()
 
-    # --- Build weights (aligned with assets_ok)
     if weight_mode == "Equal Weight":
         w = np.ones(len(assets_ok), dtype=float)
         w = w / w.sum()
@@ -646,7 +683,6 @@ elif st.session_state["page"] == "Portfolio Strategy":
         w = np.array(w_inputs, dtype=float)
         w = (w / w.sum()) if w.sum() != 0 else np.ones(len(assets_ok), dtype=float) / len(assets_ok)
 
-    # --- Portfolio simulation (returns-based, supports rebalancing)
     def _portfolio_returns(prices_df: pd.DataFrame, weights: np.ndarray, rebalance_mode: str) -> pd.Series:
         rets = prices_df.pct_change().dropna()
 
@@ -669,7 +705,6 @@ elif st.session_state["page"] == "Portfolio Strategy":
             port_r = float(np.dot(w_curr, r.values))
             out.append(port_r)
 
-            # drift weights after returns
             w_curr = w_curr * (1.0 + r.values)
             s = w_curr.sum()
             if s != 0:
@@ -677,7 +712,6 @@ elif st.session_state["page"] == "Portfolio Strategy":
 
         return pd.Series(out, index=rets.index, name="Portfolio Return")
 
-    # --- Compute portfolio / assets curves
     prices = prices.dropna(how="all")
     returns_assets = prices[assets_ok].pct_change().dropna()
     if returns_assets.empty:
@@ -697,12 +731,8 @@ elif st.session_state["page"] == "Portfolio Strategy":
     base_df = assets_base.copy()
     base_df["Portfolio"] = port_base
 
-    # --- Tabs
     tabs = st.tabs(["Allocation", "Correlation", "Metrics", "Data"])
 
-    # =========================
-    # Allocation
-    # =========================
     with tabs[0]:
         w_df = pd.DataFrame({"Asset": assets_ok, "Weight_%": w * 100.0}).sort_values("Weight_%", ascending=False)
 
@@ -729,10 +759,6 @@ elif st.session_state["page"] == "Portfolio Strategy":
         with right:
             st.plotly_chart(_epure_line(fig_bar), use_container_width=True)
 
-
-    # =========================
-    # Correlation
-    # =========================
     with tabs[1]:
         st.markdown("### Correlation Matrix")
         corr = returns_assets.corr()
@@ -745,9 +771,6 @@ elif st.session_state["page"] == "Portfolio Strategy":
         fig_corr.update_layout(template="plotly_dark", height=520, margin=dict(l=10, r=10, t=60, b=10))
         st.plotly_chart(_epure_line(fig_corr), use_container_width=True)
 
-    # =========================
-    # Metrics
-    # =========================
     with tabs[2]:
         ann_vol = float(port_ret.std() * np.sqrt(252))
         ann_ret = float((1.0 + port_ret).prod() ** (252.0 / len(port_ret)) - 1.0) if len(port_ret) > 10 else float(equity.iloc[-1] / equity.iloc[0] - 1.0)
@@ -773,12 +796,72 @@ elif st.session_state["page"] == "Portfolio Strategy":
         fig_eq.update_yaxes(title="Equity")
         st.plotly_chart(_epure_line(fig_eq), use_container_width=True)
 
-    # =========================
-    # Data
-    # =========================
+        st.markdown("### Portfolio Risk (VaR / CVaR)")
+        v1, v2 = st.columns(2)
+        h_var, h_cvar = historical_var_cvar(port_ret, level=0.95)
+        p_var, p_cvar = parametric_var_cvar(port_ret, level=0.95)
+        with v1:
+            st.metric("Hist VaR 95% (daily)", f"{h_var*100:.2f}%")
+            st.metric("Hist CVaR 95% (daily)", f"{h_cvar*100:.2f}%")
+        with v2:
+            st.metric("Param VaR 95% (daily)", f"{p_var*100:.2f}%")
+            st.metric("Param CVaR 95% (daily)", f"{p_cvar*100:.2f}%")
+
+        st.markdown("### Stress Tests")
+        sc = st.selectbox(
+            "Scenario",
+            [
+                "Equity crash (-20% on all selected assets)",
+                "Crypto crash (-30% on crypto only)",
+                "Rates shock (proxy: -10% on equities-like assets)",
+            ],
+            index=0,
+        )
+
+        if sc == "Equity crash (-20% on all selected assets)":
+            shocks = {a: -0.20 for a in assets_ok}
+        elif sc == "Crypto crash (-30% on crypto only)":
+            shocks = {a: (-0.30 if ("Bitcoin" in a or "Ethereum" in a) else 0.0) for a in assets_ok}
+        else:
+            proxy_equities = {"SP500", "NASDAQ", "Apple", "Microsoft", "Nvidia", "Tesla"}
+            shocks = {a: (-0.10 if a in proxy_equities else 0.0) for a in assets_ok}
+
+        out = stress_test_portfolio_simple(prices[assets_ok], w, shocks)
+        st.metric("Portfolio impact (approx)", f"{out['impact_pct']:+.2f}%")
+
+        st.markdown("### Download Report")
+        report_md = f"""# DeVinci Fund Management — Report
+
+## Portfolio Strategy
+Period: {period_label}
+Initial capital: {initial_capital:,.0f}
+
+### Metrics
+- Annual return (approx): {ann_ret*100:.2f}%
+- Volatility (ann.): {ann_vol*100:.2f}%
+- Sharpe: {sharpe:.2f}
+- Max drawdown: {max_dd*100:.2f}%
+
+### Risk (daily)
+- Hist VaR 95%: {h_var*100:.2f}%
+- Hist CVaR 95%: {h_cvar*100:.2f}%
+- Param VaR 95%: {p_var*100:.2f}%
+- Param CVaR 95%: {p_cvar*100:.2f}%
+
+### Stress Test
+- Scenario: {sc}
+- Impact: {out['impact_pct']:+.2f}%
+"""
+        st.download_button(
+            "Download report (.md)",
+            data=report_md.encode("utf-8"),
+            file_name="devinci_report.md",
+            mime="text/markdown",
+        )
+
     with tabs[3]:
         st.markdown("### Prices (tail)")
-        st.dataframe(prices[assets_ok].tail(60), use_container_width=True)
+        st.dataframe(prices_named.tail(60), use_container_width=True)
 
         st.markdown("### Returns (tail)")
         st.dataframe(returns_assets.tail(60), use_container_width=True)
