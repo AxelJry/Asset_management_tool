@@ -26,6 +26,9 @@ ASSET_TICKERS = {
     # Crypto
     "Bitcoin": "BTC-USD",
     "Ethereum": "ETH-USD",
+    "Solana": "SOL-USD",
+    "BNB": "BNB-USD",
+
 }
 
 

@@ -1,0 +1,38 @@
+DeVinci Fund Management — Daily Report
+Generated: 2026-01-10 03:47:00
+Period: 6mo
+--------------------------------------------------------------------------------
+Apple: FAILED to fetch/compute (If using all scalar values, you must pass an index)
+--------------------------------------------------------------------------------
+Microsoft: FAILED to fetch/compute (If using all scalar values, you must pass an index)
+--------------------------------------------------------------------------------
+Nvidia: FAILED to fetch/compute (If using all scalar values, you must pass an index)
+--------------------------------------------------------------------------------
+Tesla: FAILED to fetch/compute (If using all scalar values, you must pass an index)
+--------------------------------------------------------------------------------
+SP500: FAILED to fetch/compute (If using all scalar values, you must pass an index)
+--------------------------------------------------------------------------------
+NASDAQ: FAILED to fetch/compute (If using all scalar values, you must pass an index)
+--------------------------------------------------------------------------------
+CAC 40: FAILED to fetch/compute (If using all scalar values, you must pass an index)
+--------------------------------------------------------------------------------
+EURO STOXX 50: FAILED to fetch/compute (If using all scalar values, you must pass an index)
+--------------------------------------------------------------------------------
+World ETF: FAILED to fetch/compute (If using all scalar values, you must pass an index)
+--------------------------------------------------------------------------------
+Emerging Markets ETF: FAILED to fetch/compute (If using all scalar values, you must pass an index)
+--------------------------------------------------------------------------------
+SPY: FAILED to fetch/compute (If using all scalar values, you must pass an index)
+--------------------------------------------------------------------------------
+Gold: FAILED to fetch/compute (If using all scalar values, you must pass an index)
+--------------------------------------------------------------------------------
+Oil WTI: FAILED to fetch/compute (If using all scalar values, you must pass an index)
+--------------------------------------------------------------------------------
+Bitcoin: FAILED to fetch/compute (If using all scalar values, you must pass an index)
+--------------------------------------------------------------------------------
+Ethereum: FAILED to fetch/compute (If using all scalar values, you must pass an index)
+--------------------------------------------------------------------------------
+Solana: FAILED to fetch/compute (If using all scalar values, you must pass an index)
+--------------------------------------------------------------------------------
+BNB: FAILED to fetch/compute (If using all scalar values, you must pass an index)
+--------------------------------------------------------------------------------
