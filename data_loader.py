@@ -61,44 +61,45 @@ def _download_with_retry(
 # Public API
 # -----------------------------
 
-def get_single_asset_prices(
-    ticker: str,
-    period: str = "1mo",
-    interval: str = "1d",
-) -> pd.DataFrame:
+def get_single_asset_prices(ticker: str, period: str = "1mo", interval: str = "1d") -> pd.DataFrame:
     """
-    Return OHLCV for a single ticker.
-    Handles both flat columns and MultiIndex columns (ticker, field).
+    Robust single-asset loader compatible with AWS throttling + yfinance inconsistencies.
+    Always returns a DataFrame with a 'Close' column if any data exists.
     """
     if not ticker:
         return pd.DataFrame()
 
     df = _download_with_retry(ticker, period=period, interval=interval, attempts=3)
-    if df.empty:
+    if df is None or df.empty:
         return pd.DataFrame()
 
     df = df.copy()
 
-    # If yfinance returned MultiIndex columns like (TICKER, "Close"), unwrap it
+    # --- Handle MultiIndex columns (AWS often returns this) ---
     if isinstance(df.columns, pd.MultiIndex):
-        # try to extract the requested ticker level
-        top = df.columns.get_level_values(0)
-        if ticker in top:
+        # case: (ticker, field)
+        if ticker in df.columns.get_level_values(0):
             df = df[ticker]
         else:
-            # fallback: take the first ticker block
-            df = df.xs(top[0], axis=1, level=0, drop_level=True)
+            df = df.xs(df.columns.get_level_values(0)[0], axis=1, level=0)
 
-    # Ensure DateTimeIndex
-    if not isinstance(df.index, pd.DatetimeIndex):
-        df.index = pd.to_datetime(df.index, errors="coerce")
-    df = df.dropna(axis=0, how="all")
+    # --- Normalize column names ---
+    df.columns = [str(c).strip() for c in df.columns]
+
+    # Some Yahoo responses use "Adj Close" instead of "Close"
+    if "Close" not in df.columns:
+        if "Adj Close" in df.columns:
+            df["Close"] = df["Adj Close"]
+        else:
+            # nothing usable
+            return pd.DataFrame()
+
+    df.index = pd.to_datetime(df.index, errors="coerce")
+    df = df.dropna(subset=["Close"])
 
     keep = [c for c in ["Open", "High", "Low", "Close", "Volume"] if c in df.columns]
-    if "Close" not in keep:
-        return pd.DataFrame()
+    return df[keep]
 
-    return df[keep].dropna(subset=["Close"])
 
 
 def get_multi_asset_prices(
