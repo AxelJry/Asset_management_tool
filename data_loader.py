@@ -52,19 +52,25 @@ def get_multi_asset_prices(
     source: str = "yahoo",
 ) -> pd.DataFrame:
     """
-    Returns a DataFrame of aligned prices for multiple assets
+    Returns a DataFrame of aligned prices for multiple assets.
+    Robust: does not crash if some assets fail.
     """
     frames = []
 
     for asset in assets:
         try:
             df = get_single_asset_prices(asset, start=start, end=end)
+            if df is None or df.empty:
+                continue
             frames.append(df.rename(columns={"Price": asset}))
         except Exception:
             continue
 
     if not frames:
-        raise RuntimeError("No asset data available")
+        # IMPORTANT: return empty DF instead of raising -> UI will handle
+        return pd.DataFrame()
 
     prices = pd.concat(frames, axis=1)
-    return prices.dropna(how="all")
+    prices = prices.dropna(how="all")
+    return prices
+

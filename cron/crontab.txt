@@ -1,2 +1,5 @@
-# Daily report at 20:00 (server time)
-0 20 * * * /usr/bin/python3 /PATH/TO/REPO/scripts/daily_report.py >> /PATH/TO/REPO/reports/cron.log 2>&1
+# Example cron config (run daily at 20:00 Paris time)
+# Edit with: crontab -e
+
+# m h  dom mon dow   command
+0 20 * * * /path/to/your/repo/scripts/run_daily_report.sh >> /path/to/your/repo/reports/cron.log 2>&1
