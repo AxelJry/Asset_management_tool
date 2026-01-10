@@ -707,22 +707,39 @@ elif st.session_state["page"] == "Portfolio Strategy":
 
     # ✅ Convert assets (names) -> tickers (Yahoo)
     tickers = [ASSET_TICKERS[a] for a in assets if a in ASSET_TICKERS]
-    prices = get_multi_asset_prices(tickers, period=period)
+
+    def _load_prices_for_ticker(t: str) -> pd.Series:
+        # cache par ticker + période
+        single_cache = CACHE_DIR / f"single_{t}_{period}_1d.csv"
+
+        df = get_single_asset_prices(t, period=period, interval="1d")
+
+        # si Yahoo fail -> fallback sur cache disque
+        if df is None or df.empty:
+            df = _load_prices_csv(single_cache)
+        else:
+            _save_prices_csv(df, single_cache)
+
+        if df is None or df.empty:
+            return pd.Series(dtype=float, name=t)
+
+        # normalise la colonne
+        col = "Close" if "Close" in df.columns else ("Adj Close" if "Adj Close" in df.columns else None)
+        if col is None:
+            return pd.Series(dtype=float, name=t)
+
+        s = df[col].astype(float).dropna()
+        s.name = t
+        return s
+
+    series_list = [_load_prices_for_ticker(t) for t in tickers]
+    prices = pd.concat(series_list, axis=1).dropna(how="all")
+
 
     st.caption(f"Tickers requested: {tickers}")
     st.caption(f"Prices shape: {None if prices is None else prices.shape}")
 
-    portfolio_cache = CACHE_DIR / f"portfolio_{period}.csv"
-
-    if prices is None or prices.empty:
-        st.warning("Live portfolio data unavailable (Yahoo throttling). Loading cached portfolio prices...")
-        prices = _load_prices_csv(portfolio_cache)
-
-        if prices.empty:
-            st.error("No cached portfolio data available yet. Reduce assets / try later.")
-            st.stop()
-    else:
-        _save_prices_csv(prices, portfolio_cache)
+    key = "-".join(sorted(tickers))
 
     
     # 🔁 map ticker -> asset name for display
