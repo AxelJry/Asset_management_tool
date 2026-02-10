@@ -43,4 +43,4 @@ Python, Streamlit, pandas, numpy, plotly, yfinance, AWS Elastic Beanstalk.
 
 Author
 ------
-Axel Jarry – ESILV Financial Engineering (M1)
+Axel Jarry & David Gabai – ESILV Financial Engineering (M1)
